@@ -11,7 +11,7 @@
 
   ■ 出典・利用素材（使ったら追記する）
     - A-Frame 1.8.0  https://aframe.io/ （MIT License）
-    - 文字フォント：A-Frame 標準の MSDF フォント（aframe.io の CDN から読み込み）
+    - 文字フォント：端末に入っている日本語フォント（canvas に描画）
     - 画像：なし（予定：自作の解説パネル PNG）
     - 音　：プログラムで生成したビープ音（外部ファイルなし）
     - 3D モデル：なし（A-Frame の基本図形のみ）
@@ -25,15 +25,16 @@
 <script>
 /* ============ 差し替え用の設定 ============ */
 
-// 解説パネル画像。PNG を作ったら 'assets/panel-h2o.png' のようにパスを書く（空なら英語テキストを表示）
+// 解説パネル。text の日本語をそのまま表示する。
+// 自作の PNG に差し替えるときは image に 'assets/panel-h2o.png' のようにパスを書く
 var PANELS = {
-  intro:  { image: '', text: 'MOLECULE LAB\n\nPoint and click a molecule\nor a button below.' },
-  h2o:    { image: '', text: 'WATER  H2O\n\nBent shape\nH-O-H angle: 104.5 deg' },
-  ch4:    { image: '', text: 'METHANE  CH4\n\nTetrahedron\nH-C-H angle: 109.5 deg' },
-  react0: { image: '', text: 'REACTION  STEP 0 / 3\n\n2 H2  +  O2' },
-  react1: { image: '', text: 'STEP 1 / 3\n\nBonds break\n(needs energy)' },
-  react2: { image: '', text: 'STEP 2 / 3\n\nAtoms recombine\n2 H2 + O2 -> 2 H2O' },
-  react3: { image: '', text: 'STEP 3 / 3\n\nTwo water molecules!\n(releases energy)' }
+  intro:  { image: '', text: '分子ラボ\n\n分子やボタンを\nクリックしてみよう' },
+  h2o:    { image: '', text: '水　H₂O\n\n折れ線形の分子\nH-O-H の角度：約104.5°' },
+  ch4:    { image: '', text: 'メタン　CH₄\n\n正四面体形の分子\nH-C-H の角度：約109.5°' },
+  react0: { image: '', text: '反応　ステップ 0 / 3\n\n水素 2H₂ ＋ 酸素 O₂' },
+  react1: { image: '', text: 'ステップ 1 / 3\n\n結合が切れる\n（エネルギーが必要）' },
+  react2: { image: '', text: 'ステップ 2 / 3\n\n原子が組み替わる\n2H₂ + O₂ → 2H₂O' },
+  react3: { image: '', text: 'ステップ 3 / 3\n\n水が2分子できた！\n（エネルギーが出る）' }
 };
 
 // 効果音。音声ファイルを用意したら 'assets/click.mp3' のようにパスを書く（空ならビープ音を生成）
@@ -77,10 +78,68 @@ function showPanel(key) {
   if (data.image) img.setAttribute('src', data.image);
   img.setAttribute('visible', !!data.image);
   txt.setAttribute('visible', !data.image);
-  txt.setAttribute('value', data.text);
+  txt.setAttribute('jp-text', 'value', data.text);
 }
 
 /* ============ A-Frame コンポーネント ============ */
+
+// 日本語の文字表示。a-text は日本語を出せないので、canvas に描いて板に貼る
+// width / height は板の大きさ(m)、size は文字の高さ(m)
+AFRAME.registerComponent('jp-text', {
+  schema: {
+    value: { type: 'string' },
+    width: { default: 1 }, height: { default: 0.2 }, size: { default: 0.06 }
+  },
+  init: function () {
+    var THREE = AFRAME.THREE;
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = Math.round(this.data.width * 640);
+    this.canvas.height = Math.round(this.data.height * 640);
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    var mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.data.width, this.data.height),
+      new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, depthWrite: false }));
+    this.el.setObject3D('jp', mesh);
+  },
+  update: function () {
+    var g = this.canvas.getContext('2d');
+    var w = this.canvas.width, h = this.canvas.height, px = this.data.size * 640;
+    var lines = this.data.value.split('\n');
+    g.clearRect(0, 0, w, h);
+    g.font = 'bold ' + px + 'px sans-serif';
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.strokeStyle = '#1a202c';   // 明るい物の上でも読めるように縁取り
+    g.lineWidth = px * 0.18;
+    g.lineJoin = 'round';
+    lines.forEach(function (line, i) {
+      g.strokeText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * px * 1.35, w - 10);
+      g.fillText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * px * 1.35, w - 10);
+    });
+    this.texture.needsUpdate = true;
+  }
+});
+
+// AR に入ったら展示一式を縮めて手前に寄せ、机の上に乗る大きさにする。VR と PC は原寸のまま
+// scale: 縮尺 / deskHeight: 机の高さ(m) / distance: 反応ステージまでの距離(m)
+AFRAME.registerComponent('ar-layout', {
+  schema: { scale: { default: 0.4 }, deskHeight: { default: 0.7 }, distance: { default: 0.9 } },
+  init: function () {
+    var self = this;
+    this.el.sceneEl.addEventListener('enter-vr', function () {
+      if (self.el.sceneEl.is('ar-mode')) self.apply(true);
+    });
+    this.el.sceneEl.addEventListener('exit-vr', function () { self.apply(false); });
+  },
+  apply: function (ar) {
+    var d = this.data, o = this.el.object3D;
+    // 原寸では、台の上面は y=0.75、反応ステージは z=-2.6
+    o.scale.setScalar(ar ? d.scale : 1);
+    o.position.set(0, ar ? d.deskHeight - 0.75 * d.scale : 0, ar ? 2.6 * d.scale - d.distance : 0);
+  }
+});
 
 // 2点を結ぶ結合棒。a-cylinder に付ける
 AFRAME.registerComponent('bond', {
@@ -242,7 +301,7 @@ AFRAME.registerComponent('lab-setup', {
 <body>
 
 <!-- 座標：1 = 1m、床は y=0、観察者は (0,0,0)、展示物は前方（-z）2〜3m -->
-<a-scene stats lab-setup
+<a-scene lab-setup
          xr-mode-ui="XRMode: xr"
          cursor="rayOrigin: mouse"
          raycaster="objects: .clickable">
@@ -281,6 +340,9 @@ AFRAME.registerComponent('lab-setup', {
     <a-box position="1.6 0.345 -3"    width="0.08" height="0.69" depth="0.08" color="#3b2f22"></a-box>
   </a-entity>
 
+  <!-- ===== 展示一式（AR ではまとめて縮めて机の上へ） ===== -->
+  <a-entity id="exhibits" ar-layout>
+
   <!-- ===== 展示台（AR でも残す） ===== -->
   <a-cylinder position="-1.2 0.765 -2.6" radius="0.25" height="0.03" color="#cbd5e0"></a-cylinder>
   <a-cylinder position="0 0.765 -2.6"    radius="0.45" height="0.03" color="#f6e05e"></a-cylinder>
@@ -296,7 +358,7 @@ AFRAME.registerComponent('lab-setup', {
     <!-- 当たり判定（兼ハイライト）の透明な球 -->
     <a-sphere class="clickable" pressable radius="0.34" material="color: #63b3ed; transparent: true; opacity: 0; depthWrite: false"></a-sphere>
   </a-entity>
-  <a-text value="H2O" position="-1.2 0.98 -2.4" align="center" width="1.6"></a-text>
+  <a-entity jp-text="value: 水 H₂O; width: 0.5; height: 0.12; size: 0.07" position="-1.2 0.98 -2.4"></a-entity>
 
   <!-- ===== 分子模型 2：メタン CH4（正四面体） ===== -->
   <a-entity id="mol-ch4" position="1.2 1.3 -2.6" molecule="panel: ch4" spin>
@@ -311,7 +373,7 @@ AFRAME.registerComponent('lab-setup', {
     <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0 0 0; to: 0.15 -0.15 -0.15"></a-cylinder>
     <a-sphere class="clickable" pressable radius="0.34" material="color: #63b3ed; transparent: true; opacity: 0; depthWrite: false"></a-sphere>
   </a-entity>
-  <a-text value="CH4" position="1.2 0.98 -2.4" align="center" width="1.6"></a-text>
+  <a-entity jp-text="value: メタン CH₄; width: 0.5; height: 0.12; size: 0.07" position="1.2 0.98 -2.4"></a-entity>
 
   <!-- ===== 反応ステージ：2H2 + O2 -> 2H2O ===== -->
   <a-entity id="reaction" position="0 1.3 -2.6" reaction>
@@ -341,13 +403,13 @@ AFRAME.registerComponent('lab-setup', {
   <!-- ===== 操作ボタン（手前の列） ===== -->
   <a-entity position="0 0.9 -2.05" rotation="-25 0 0">
     <a-box class="clickable" pressable lab-button="action: spin" position="-0.5 0 0" width="0.42" height="0.15" depth="0.05" material="color: #2456b3">
-      <a-text value="SPIN ON/OFF" position="0 0 0.03" align="center" width="1.1"></a-text>
+      <a-entity jp-text="value: 回転 ON/OFF; width: 0.42; height: 0.15; size: 0.052" position="0 0 0.03"></a-entity>
     </a-box>
     <a-box class="clickable" pressable lab-button="action: react" position="0 0 0" width="0.42" height="0.15" depth="0.05" material="color: #2456b3">
-      <a-text value="REACT STEP" position="0 0 0.03" align="center" width="1.1"></a-text>
+      <a-entity jp-text="value: 反応を進める; width: 0.42; height: 0.15; size: 0.052" position="0 0 0.03"></a-entity>
     </a-box>
     <a-box class="clickable" pressable lab-button="action: reset" position="0.5 0 0" width="0.42" height="0.15" depth="0.05" material="color: #2456b3">
-      <a-text value="RESET" position="0 0 0.03" align="center" width="1.1"></a-text>
+      <a-entity jp-text="value: 最初に戻す; width: 0.42; height: 0.15; size: 0.052" position="0 0 0.03"></a-entity>
     </a-box>
   </a-entity>
 
@@ -356,12 +418,14 @@ AFRAME.registerComponent('lab-setup', {
     <a-plane width="1.68" height="0.88" color="#90cdf4" position="0 0 -0.01"></a-plane>   <!-- 枠 -->
     <a-plane width="1.6" height="0.8" color="#1a202c"></a-plane>
     <a-image id="panel-image" width="1.6" height="0.8" position="0 0 0.01" visible="false"></a-image>
-    <a-text id="panel-text" position="0 0 0.02" align="center" width="1.8" wrap-count="30"></a-text>
+    <a-entity id="panel-text" position="0 0 0.02" jp-text="width: 1.6; height: 0.8; size: 0.09"></a-entity>
   </a-entity>
 
   <!-- ===== 効果音（src は起動時に SOUNDS の設定から入れる） ===== -->
   <a-sound id="snd-click" position="0 1 -2"></a-sound>
   <a-sound id="snd-react" position="0 1.3 -2.6"></a-sound>
+
+  </a-entity><!-- /exhibits -->
 
 </a-scene>
 </body>
