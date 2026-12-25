@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VR 分子ラボ — さわって学ぶ化学構造ミュージアム</title>
+<!--
+  =============================================================
+  作品名：VR 分子ラボ — さわって学ぶ化学構造ミュージアム（卓上 AR 対応）
+  版　　：骨組み版
+
+  ■ 出典・利用素材（使ったら追記する）
+    - A-Frame 1.8.0  https://aframe.io/ （MIT License）
+    - 文字フォント：A-Frame 標準の MSDF フォント（aframe.io の CDN から読み込み）
+    - 画像：なし（予定：自作の解説パネル PNG）
+    - 音　：プログラムで生成したビープ音（外部ファイルなし）
+    - 3D モデル：なし（A-Frame の基本図形のみ）
+
+  ■ 生成 AI の利用記録
+    - 2026-12-25：生成 AI（Claude）を使って骨組みコードを作成した。
+    - （自分で直した箇所・追加した箇所をここに書く）
+  =============================================================
+-->
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script>
+/* ============ 差し替え用の設定 ============ */
+
+// 解説パネル画像。PNG を作ったら 'assets/panel-h2o.png' のようにパスを書く（空なら英語テキストを表示）
+var PANELS = {
+  intro:  { image: '', text: 'MOLECULE LAB\n\nPoint and click a molecule\nor a button below.' },
+  h2o:    { image: '', text: 'WATER  H2O\n\nBent shape\nH-O-H angle: 104.5 deg' },
+  ch4:    { image: '', text: 'METHANE  CH4\n\nTetrahedron\nH-C-H angle: 109.5 deg' },
+  react0: { image: '', text: 'REACTION  STEP 0 / 3\n\n2 H2  +  O2' },
+  react1: { image: '', text: 'STEP 1 / 3\n\nBonds break\n(needs energy)' },
+  react2: { image: '', text: 'STEP 2 / 3\n\nAtoms recombine\n2 H2 + O2 -> 2 H2O' },
+  react3: { image: '', text: 'STEP 3 / 3\n\nTwo water molecules!\n(releases energy)' }
+};
+
+// 効果音。音声ファイルを用意したら 'assets/click.mp3' のようにパスを書く（空ならビープ音を生成）
+var SOUNDS = {
+  'snd-click': { file: '', freq: 880, sec: 0.08 },
+  'snd-react': { file: '', freq: 520, sec: 0.35 }
+};
+
+/* ============ 共通の関数 ============ */
+
+function beepUrl(freq, sec) {
+  var rate = 22050, n = Math.floor(rate * sec);
+  var view = new DataView(new ArrayBuffer(44 + n * 2));
+  function str(at, s) { for (var i = 0; i < s.length; i++) view.setUint8(at + i, s.charCodeAt(i)); }
+  str(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  str(36, 'data'); view.setUint32(40, n * 2, true);
+  for (var i = 0; i < n; i++) {
+    var fade = 1 - i / n;
+    view.setInt16(44 + i * 2, Math.sin(2 * Math.PI * freq * i / rate) * fade * 12000, true);
+  }
+  return URL.createObjectURL(new Blob([view], { type: 'audio/wav' }));
+}
+
+function playSound(id) {
+  var el = document.getElementById(id);
+  var sound = el && el.components.sound;
+  if (!sound) return;
+  var ctx = AFRAME.THREE.AudioContext.getContext();
+  if (ctx.state === 'suspended') ctx.resume();
+  sound.stopSound();
+  sound.playSound();
+}
+
+function showPanel(key) {
+  var data = PANELS[key];
+  var img = document.getElementById('panel-image');
+  var txt = document.getElementById('panel-text');
+  if (data.image) img.setAttribute('src', data.image);
+  img.setAttribute('visible', !!data.image);
+  txt.setAttribute('visible', !data.image);
+  txt.setAttribute('value', data.text);
+}
+
+/* ============ A-Frame コンポーネント ============ */
+
+// 2点を結ぶ結合棒。a-cylinder に付ける
+AFRAME.registerComponent('bond', {
+  schema: { from: { type: 'vec3' }, to: { type: 'vec3' } },
+  update: function () {
+    var THREE = AFRAME.THREE;
+    var a = new THREE.Vector3().copy(this.data.from);
+    var b = new THREE.Vector3().copy(this.data.to);
+    var dir = b.clone().sub(a);
+    this.el.setAttribute('geometry', 'height', dir.length());
+    this.el.object3D.position.copy(a).add(b).multiplyScalar(0.5);
+    this.el.object3D.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  }
+});
+
+// クリックを受け取り、二重発火を防いで 'press' イベントにする
+// （Quest ではコントローラーと画面カーソルの両方が click を出すことがあるため）
+AFRAME.registerComponent('pressable', {
+  init: function () {
+    var el = this.el, last = 0;
+    el.addEventListener('click', function () {
+      var now = performance.now();
+      if (now - last < 350) return;
+      last = now;
+      el.emit('press', null, false);
+    });
+  }
+});
+
+// Y軸まわりの自転
+AFRAME.registerComponent('spin', {
+  schema: { speed: { default: 30 }, on: { default: true } },   // speed は 度/秒
+  tick: function (time, delta) {
+    if (this.data.on) this.el.object3D.rotation.y += AFRAME.THREE.MathUtils.degToRad(this.data.speed) * delta / 1000;
+  }
+});
+
+// 分子：クリックで選択（ハイライト＋回転の切替＋解説表示）
+AFRAME.registerComponent('molecule', {
+  schema: { panel: { type: 'string' } },
+  init: function () {
+    var el = this.el, data = this.data;
+    var hit = el.querySelector('.clickable');
+    hit.addEventListener('mouseenter', function () { if (!el.selected) hit.setAttribute('material', 'opacity', 0.08); });
+    hit.addEventListener('mouseleave', function () { if (!el.selected) hit.setAttribute('material', 'opacity', 0); });
+    hit.addEventListener('press', function () {
+      var select = !el.selected;
+      document.querySelectorAll('[molecule]').forEach(function (m) { m.emit('deselect', null, false); });
+      el.selected = select;
+      hit.setAttribute('material', 'opacity', select ? 0.2 : 0);
+      el.setAttribute('spin', 'speed', select ? 90 : 30);
+      el.setAttribute('animation__pop', { property: 'scale', from: '1 1 1', to: '1.2 1.2 1.2', dur: 180, dir: 'alternate', loop: 1 });
+      showPanel(select ? data.panel : 'intro');
+      playSound('snd-click');
+    });
+    el.addEventListener('deselect', function () {
+      el.selected = false;
+      hit.setAttribute('material', 'opacity', 0);
+      el.setAttribute('spin', 'speed', 30);
+    });
+  }
+});
+
+// 反応ステージ：2H2 + O2 -> 2H2O を1段ずつ進める
+AFRAME.registerComponent('reaction', {
+  init: function () {
+    var self = this;
+    this.step = 0;
+    this.busy = false;
+    // 親（シーン）が子を読み込み終わってから原子を集める
+    this.el.sceneEl.addEventListener('loaded', function () {
+      self.atoms = Array.from(self.el.querySelectorAll('[data-product]'));
+    });
+    this.el.addEventListener('next', function () { self.next(); });
+    this.el.addEventListener('reset', function () { self.reset(); });
+  },
+  move: function (key) {
+    this.atoms.forEach(function (atom) {
+      var p = atom.object3D.position;
+      atom.setAttribute('animation__move', {
+        property: 'position', from: p.x + ' ' + p.y + ' ' + p.z,
+        to: atom.getAttribute(key), dur: 1200, easing: 'easeInOutQuad'
+      });
+    });
+  },
+  bonds: function (reactant, product) {
+    this.el.querySelector('.bonds-reactant').setAttribute('visible', reactant);
+    this.el.querySelector('.bonds-product').setAttribute('visible', product);
+  },
+  next: function () {
+    var self = this;
+    if (this.busy) return;
+    if (this.step === 3) { this.reset(); return; }
+    this.step++;
+    playSound(this.step === 3 ? 'snd-react' : 'snd-click');
+    showPanel('react' + this.step);
+    if (this.step === 1) { this.bonds(false, false); this.move('data-broken'); }
+    if (this.step === 2) { this.move('data-product'); }
+    if (this.step === 3) { this.bonds(false, true); return; }
+    this.busy = true;
+    this.timer = setTimeout(function () { self.busy = false; }, 1250);
+  },
+  reset: function () {
+    clearTimeout(this.timer);
+    this.busy = false;
+    this.step = 0;
+    this.atoms.forEach(function (atom) {
+      atom.removeAttribute('animation__move');
+      atom.setAttribute('position', atom.getAttribute('data-reactant'));
+    });
+    this.bonds(true, false);
+    showPanel('react0');
+  }
+});
+
+// 操作ボタン
+AFRAME.registerComponent('lab-button', {
+  schema: { action: { type: 'string' } },
+  init: function () {
+    var el = this.el, data = this.data;
+    el.addEventListener('mouseenter', function () { el.setAttribute('material', 'color', '#4f8cff'); });
+    el.addEventListener('mouseleave', function () { el.setAttribute('material', 'color', '#2456b3'); });
+    el.addEventListener('press', function () {
+      el.setAttribute('animation__push', { property: 'scale', from: '1 1 1', to: '0.9 0.9 0.9', dur: 100, dir: 'alternate', loop: 1 });
+      var reaction = document.querySelector('[reaction]');
+      if (data.action === 'react') { reaction.emit('next', null, false); return; }
+      playSound('snd-click');
+      if (data.action === 'reset') {
+        reaction.emit('reset', null, false);
+        document.querySelectorAll('[molecule]').forEach(function (m) {
+          m.emit('deselect', null, false);
+          m.setAttribute('spin', 'on', true);
+          m.object3D.rotation.set(0, 0, 0);
+        });
+        showPanel('intro');
+      }
+      if (data.action === 'spin') {
+        var on = !document.querySelector('[molecule]').getAttribute('spin').on;
+        document.querySelectorAll('[molecule]').forEach(function (m) { m.setAttribute('spin', 'on', on); });
+      }
+    });
+  }
+});
+
+// 起動時：効果音の読み込みと最初のパネル表示
+AFRAME.registerComponent('lab-setup', {
+  init: function () {
+    this.el.addEventListener('loaded', function () {
+      Object.keys(SOUNDS).forEach(function (id) {
+        var s = SOUNDS[id];
+        document.getElementById(id).setAttribute('sound', 'src', s.file || beepUrl(s.freq, s.sec));
+      });
+      showPanel('intro');
+    });
+  }
+});
+</script>
+</head>
+<body>
+
+<!-- 座標：1 = 1m、床は y=0、観察者は (0,0,0)、展示物は前方（-z）2〜3m -->
+<a-scene stats lab-setup
+         xr-mode-ui="XRMode: xr"
+         cursor="rayOrigin: mouse"
+         raycaster="objects: .clickable">
+
+  <!-- ===== 観察者（自動では動かさない：VR 酔い対策） ===== -->
+  <a-entity id="rig" position="0 0 0">
+    <a-camera position="0 1.6 0" wasd-controls="enabled: false"></a-camera>
+    <a-entity laser-controls="hand: left"  raycaster="objects: .clickable; far: 10"></a-entity>
+    <a-entity laser-controls="hand: right" raycaster="objects: .clickable; far: 10"></a-entity>
+  </a-entity>
+
+  <!-- ===== ライト（AR でも分子が見えるよう環境の外に置く） ===== -->
+  <a-entity light="type: ambient; color: #ffffff; intensity: 1.4"></a-entity>
+  <a-entity light="type: directional; color: #ffffff; intensity: 1.6" position="1 3 1"></a-entity>
+
+  <!-- ===== 実験室の環境（AR に入ると非表示） ===== -->
+  <a-entity id="environment" hide-on-enter-ar>
+    <a-sky color="#1b2333"></a-sky>
+    <a-plane rotation="-90 0 0" width="10" height="10" color="#4a5568"></a-plane>
+    <!-- 床の目盛り（1m 間隔） -->
+    <a-entity position="0 0.002 0">
+      <a-ring rotation="-90 0 0" radius-inner="0.28" radius-outer="0.3" color="#90cdf4"></a-ring>
+      <a-plane rotation="-90 0 0" position="0 0 -1" width="6" height="0.01" color="#718096"></a-plane>
+      <a-plane rotation="-90 0 0" position="0 0 -2" width="6" height="0.01" color="#718096"></a-plane>
+      <a-plane rotation="-90 0 0" position="0 0 -3" width="6" height="0.01" color="#718096"></a-plane>
+      <a-plane rotation="-90 0 0" position="-1 0 -2" width="0.01" height="4" color="#718096"></a-plane>
+      <a-plane rotation="-90 0 0" position="1 0 -2" width="0.01" height="4" color="#718096"></a-plane>
+    </a-entity>
+    <!-- 後ろの壁 -->
+    <a-plane position="0 1.75 -4.2" width="7" height="3.5" color="#2d3748"></a-plane>
+    <!-- 実験台（天板の上面 = 0.75m） -->
+    <a-box position="0 0.72 -2.6" width="3.4" height="0.06" depth="1" color="#8b6b4a"></a-box>
+    <a-box position="-1.6 0.345 -2.2" width="0.08" height="0.69" depth="0.08" color="#3b2f22"></a-box>
+    <a-box position="1.6 0.345 -2.2"  width="0.08" height="0.69" depth="0.08" color="#3b2f22"></a-box>
+    <a-box position="-1.6 0.345 -3"   width="0.08" height="0.69" depth="0.08" color="#3b2f22"></a-box>
+    <a-box position="1.6 0.345 -3"    width="0.08" height="0.69" depth="0.08" color="#3b2f22"></a-box>
+  </a-entity>
+
+  <!-- ===== 展示台（AR でも残す） ===== -->
+  <a-cylinder position="-1.2 0.765 -2.6" radius="0.25" height="0.03" color="#cbd5e0"></a-cylinder>
+  <a-cylinder position="0 0.765 -2.6"    radius="0.45" height="0.03" color="#f6e05e"></a-cylinder>
+  <a-cylinder position="1.2 0.765 -2.6"  radius="0.25" height="0.03" color="#cbd5e0"></a-cylinder>
+
+  <!-- ===== 分子模型 1：水 H2O（親 = 分子中心、子 = 原子と結合） ===== -->
+  <a-entity id="mol-h2o" position="-1.2 1.3 -2.6" molecule="panel: h2o" spin>
+    <a-sphere radius="0.11" color="#e53e3e"></a-sphere>                              <!-- O -->
+    <a-sphere radius="0.07" color="#f7fafc" position="-0.19 -0.147 0"></a-sphere>    <!-- H -->
+    <a-sphere radius="0.07" color="#f7fafc" position="0.19 -0.147 0"></a-sphere>     <!-- H -->
+    <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0 0 0; to: -0.19 -0.147 0"></a-cylinder>
+    <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0 0 0; to: 0.19 -0.147 0"></a-cylinder>
+    <!-- 当たり判定（兼ハイライト）の透明な球 -->
+    <a-sphere class="clickable" pressable radius="0.34" material="color: #63b3ed; transparent: true; opacity: 0; depthWrite: false"></a-sphere>
+  </a-entity>
+  <a-text value="H2O" position="-1.2 0.98 -2.4" align="center" width="1.6"></a-text>
+
+  <!-- ===== 分子模型 2：メタン CH4（正四面体） ===== -->
+  <a-entity id="mol-ch4" position="1.2 1.3 -2.6" molecule="panel: ch4" spin>
+    <a-sphere radius="0.12" color="#4a5568"></a-sphere>                                 <!-- C -->
+    <a-sphere radius="0.07" color="#f7fafc" position="0.15 0.15 0.15"></a-sphere>       <!-- H -->
+    <a-sphere radius="0.07" color="#f7fafc" position="-0.15 -0.15 0.15"></a-sphere>
+    <a-sphere radius="0.07" color="#f7fafc" position="-0.15 0.15 -0.15"></a-sphere>
+    <a-sphere radius="0.07" color="#f7fafc" position="0.15 -0.15 -0.15"></a-sphere>
+    <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0 0 0; to: 0.15 0.15 0.15"></a-cylinder>
+    <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0 0 0; to: -0.15 -0.15 0.15"></a-cylinder>
+    <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0 0 0; to: -0.15 0.15 -0.15"></a-cylinder>
+    <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0 0 0; to: 0.15 -0.15 -0.15"></a-cylinder>
+    <a-sphere class="clickable" pressable radius="0.34" material="color: #63b3ed; transparent: true; opacity: 0; depthWrite: false"></a-sphere>
+  </a-entity>
+  <a-text value="CH4" position="1.2 0.98 -2.4" align="center" width="1.6"></a-text>
+
+  <!-- ===== 反応ステージ：2H2 + O2 -> 2H2O ===== -->
+  <a-entity id="reaction" position="0 1.3 -2.6" reaction>
+    <!-- 原子：position と data-reactant は反応前、data-broken は結合が切れた状態、data-product は反応後 -->
+    <a-sphere radius="0.07" color="#f7fafc" position="-0.44 0.18 0" data-reactant="-0.44 0.18 0" data-broken="-0.5 0.24 0"  data-product="-0.49 -0.117 0"></a-sphere>
+    <a-sphere radius="0.07" color="#f7fafc" position="-0.24 0.18 0" data-reactant="-0.24 0.18 0" data-broken="-0.18 0.24 0" data-product="-0.11 -0.117 0"></a-sphere>
+    <a-sphere radius="0.07" color="#f7fafc" position="0.24 0.18 0"  data-reactant="0.24 0.18 0"  data-broken="0.18 0.24 0"  data-product="0.11 -0.117 0"></a-sphere>
+    <a-sphere radius="0.07" color="#f7fafc" position="0.44 0.18 0"  data-reactant="0.44 0.18 0"  data-broken="0.5 0.24 0"   data-product="0.49 -0.117 0"></a-sphere>
+    <a-sphere radius="0.11" color="#e53e3e" position="-0.12 -0.14 0" data-reactant="-0.12 -0.14 0" data-broken="-0.25 -0.1 0" data-product="-0.3 0.03 0"></a-sphere>
+    <a-sphere radius="0.11" color="#e53e3e" position="0.12 -0.14 0"  data-reactant="0.12 -0.14 0"  data-broken="0.25 -0.1 0"  data-product="0.3 0.03 0"></a-sphere>
+
+    <a-entity class="bonds-reactant">
+      <a-cylinder radius="0.022" color="#a0aec0" bond="from: -0.44 0.18 0; to: -0.24 0.18 0"></a-cylinder>
+      <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0.24 0.18 0; to: 0.44 0.18 0"></a-cylinder>
+      <!-- O2 は二重結合 -->
+      <a-cylinder radius="0.016" color="#a0aec0" bond="from: -0.12 -0.11 0; to: 0.12 -0.11 0"></a-cylinder>
+      <a-cylinder radius="0.016" color="#a0aec0" bond="from: -0.12 -0.17 0; to: 0.12 -0.17 0"></a-cylinder>
+    </a-entity>
+    <a-entity class="bonds-product" visible="false">
+      <a-cylinder radius="0.022" color="#a0aec0" bond="from: -0.3 0.03 0; to: -0.49 -0.117 0"></a-cylinder>
+      <a-cylinder radius="0.022" color="#a0aec0" bond="from: -0.3 0.03 0; to: -0.11 -0.117 0"></a-cylinder>
+      <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0.3 0.03 0; to: 0.11 -0.117 0"></a-cylinder>
+      <a-cylinder radius="0.022" color="#a0aec0" bond="from: 0.3 0.03 0; to: 0.49 -0.117 0"></a-cylinder>
+    </a-entity>
+  </a-entity>
+
+  <!-- ===== 操作ボタン（手前の列） ===== -->
+  <a-entity position="0 0.9 -2.05" rotation="-25 0 0">
+    <a-box class="clickable" pressable lab-button="action: spin" position="-0.5 0 0" width="0.42" height="0.15" depth="0.05" material="color: #2456b3">
+      <a-text value="SPIN ON/OFF" position="0 0 0.03" align="center" width="1.1"></a-text>
+    </a-box>
+    <a-box class="clickable" pressable lab-button="action: react" position="0 0 0" width="0.42" height="0.15" depth="0.05" material="color: #2456b3">
+      <a-text value="REACT STEP" position="0 0 0.03" align="center" width="1.1"></a-text>
+    </a-box>
+    <a-box class="clickable" pressable lab-button="action: reset" position="0.5 0 0" width="0.42" height="0.15" depth="0.05" material="color: #2456b3">
+      <a-text value="RESET" position="0 0 0.03" align="center" width="1.1"></a-text>
+    </a-box>
+  </a-entity>
+
+  <!-- ===== 解説パネル（画像 PNG は 2:1、例 1024x512 を推奨） ===== -->
+  <a-entity id="panel" position="0 2.15 -3">
+    <a-plane width="1.68" height="0.88" color="#90cdf4" position="0 0 -0.01"></a-plane>   <!-- 枠 -->
+    <a-plane width="1.6" height="0.8" color="#1a202c"></a-plane>
+    <a-image id="panel-image" width="1.6" height="0.8" position="0 0 0.01" visible="false"></a-image>
+    <a-text id="panel-text" position="0 0 0.02" align="center" width="1.8" wrap-count="30"></a-text>
+  </a-entity>
+
+  <!-- ===== 効果音（src は起動時に SOUNDS の設定から入れる） ===== -->
+  <a-sound id="snd-click" position="0 1 -2"></a-sound>
+  <a-sound id="snd-react" position="0 1.3 -2.6"></a-sound>
+
+</a-scene>
+</body>
+</html>
