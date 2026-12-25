@@ -25,76 +25,99 @@
 <script>
 /* ============ 差し替え用の設定 ============ */
 
-// 原子の大きさと色
+// 原子の大きさ（結合の長さに対する比）と色
 var ATOMS = {
-  H: { r: 0.07, color: '#f7fafc' },
-  O: { r: 0.11, color: '#e53e3e' },
-  C: { r: 0.12, color: '#4a5568' }
+  H:  { r: 0.32, color: '#f7fafc' },
+  C:  { r: 0.48, color: '#4a5568' },
+  N:  { r: 0.46, color: '#3b6fe0' },
+  O:  { r: 0.46, color: '#e53e3e' },
+  F:  { r: 0.42, color: '#81e6d9' },
+  S:  { r: 0.58, color: '#ecc94b' },
+  Cl: { r: 0.58, color: '#48bb78' }
 };
 
-// 分子と反応のデータ。ここに1件足すと、一覧と反応に分子が増える
-//   model : 模型。atoms は [元素, x, y, z]、bonds は [原子の番号, 原子の番号]
-//   stage : 反応。atoms は [元素, 反応前の位置, 反応後の位置]
-//           before / after は反応前後の結合 [番号, 番号, 本数]
-//   texts : 反応のステップ 0〜3 の解説
-var MOLECULES = {
-  h2o: {
-    label: '水　H₂O', sub: '水素が燃えて水になる',
-    info: '水　H₂O\n\n折れ線形の分子\nH-O-H の角度：約104.5°',
-    model: {
-      atoms: [['O', 0, 0, 0], ['H', -0.19, -0.147, 0], ['H', 0.19, -0.147, 0]],
-      bonds: [[0, 1], [0, 2]]
-    },
-    stage: {
-      scale: 1,
-      atoms: [
-        ['H', [-0.44, 0.18, 0], [-0.49, -0.117, 0]], ['H', [-0.24, 0.18, 0], [-0.11, -0.117, 0]],
-        ['H', [0.24, 0.18, 0], [0.11, -0.117, 0]],   ['H', [0.44, 0.18, 0], [0.49, -0.117, 0]],
-        ['O', [-0.12, -0.14, 0], [-0.3, 0.03, 0]],   ['O', [0.12, -0.14, 0], [0.3, 0.03, 0]]
-      ],
-      before: [[0, 1, 1], [2, 3, 1], [4, 5, 2]],
-      after: [[4, 0, 1], [4, 1, 1], [5, 2, 1], [5, 3, 1]]
-    },
-    texts: [
-      '反応　ステップ 0 / 3\n\n水素 2H₂ ＋ 酸素 O₂',
-      'ステップ 1 / 3\n\n結合が切れる\n（エネルギーが必要）',
-      'ステップ 2 / 3\n\n原子が組み替わる\n2H₂ + O₂ → 2H₂O',
-      'ステップ 3 / 3\n\n水が2分子できた！\n（エネルギーが出る）'
-    ]
-  },
-  ch4: {
-    label: 'メタン　CH₄', sub: 'メタンが燃える',
-    info: 'メタン　CH₄\n\n正四面体形の分子\nH-C-H の角度：約109.5°',
-    model: {
-      atoms: [['C', 0, 0, 0], ['H', 0.15, 0.15, 0.15], ['H', -0.15, -0.15, 0.15],
-              ['H', -0.15, 0.15, -0.15], ['H', 0.15, -0.15, -0.15]],
-      bonds: [[0, 1], [0, 2], [0, 3], [0, 4]]
-    },
-    stage: {
-      scale: 0.8,
-      atoms: [
-        ['C', [-0.42, 0.02, 0], [-0.36, 0.03, 0]],
-        ['H', [-0.30, 0.14, 0.12], [0.21, 0.05, 0]],    ['H', [-0.54, -0.10, 0.12], [0.51, 0.05, 0]],
-        ['H', [-0.54, 0.14, -0.12], [0.21, -0.24, 0]],  ['H', [-0.30, -0.10, -0.12], [0.51, -0.24, 0]],
-        ['O', [0.16, 0.16, 0], [-0.6, 0.03, 0]],        ['O', [0.38, 0.16, 0], [0.36, 0.17, 0]],
-        ['O', [0.16, -0.14, 0], [-0.12, 0.03, 0]],      ['O', [0.38, -0.14, 0], [0.36, -0.12, 0]]
-      ],
-      before: [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1], [5, 6, 2], [7, 8, 2]],
-      after: [[0, 5, 2], [0, 7, 2], [6, 1, 1], [6, 2, 1], [8, 3, 1], [8, 4, 1]]
-    },
-    texts: [
-      '反応　ステップ 0 / 3\n\nメタン CH₄ ＋ 酸素 2O₂',
-      'ステップ 1 / 3\n\n結合が切れる\n（点火のエネルギーが必要）',
-      'ステップ 2 / 3\n\n原子が組み替わる\nCH₄ + 2O₂ → CO₂ + 2H₂O',
-      'ステップ 3 / 3\n\n二酸化炭素と水ができた！\n（熱と光が出る）'
-    ]
-  }
+// ===== ここから分子データ（原子の座標は結合の長さと角度から計算） =====
+// SPECIES：分子の形。a = [元素, x, y, z]（結合 1 本がおよそ 1〜1.4）、b = [番号, 番号, 本数]
+var SPECIES = {
+  "C2H2": {"a":[["C",-0.6,0.0,0.0],["C",0.6,0.0,0.0],["H",-1.6,0.0,0.0],["H",1.6,0.0,0.0]],"b":[[0,1,3],[0,2,1],[1,3,1]]},
+  "C2H4": {"a":[["C",0.65,0.0,0.0],["C",-0.65,0.0,0.0],["H",1.15,-0.87,0.0],["H",1.15,0.87,0.0],["H",-1.15,-0.87,0.0],["H",-1.15,0.87,0.0]],"b":[[0,1,2],[0,2,1],[0,3,1],[1,4,1],[1,5,1]]},
+  "C2H5OH": {"a":[["C",-0.93,-0.18,0.02],["C",0.35,0.38,-0.03],["O",1.27,-0.59,-0.42],["H",-1.6,0.53,0.22],["H",-0.97,-0.89,0.73],["H",-1.15,-0.59,-0.87],["H",0.36,1.13,-0.69],["H",0.59,0.73,0.88],["H",2.08,-0.52,0.17]],"b":[[0,1,1],[1,2,1],[0,3,1],[0,4,1],[0,5,1],[1,6,1],[1,7,1],[2,8,1]]},
+  "C2H6": {"a":[["C",-0.7,0.0,0.0],["C",0.7,0.0,0.0],["H",-1.04,-0.31,-0.89],["H",-1.04,-0.61,0.71],["H",-1.04,0.93,0.17],["H",1.04,-0.93,-0.17],["H",1.04,0.31,0.89],["H",1.04,0.61,-0.72]],"b":[[0,1,1],[0,2,1],[0,3,1],[0,4,1],[1,5,1],[1,6,1],[1,7,1]]},
+  "C3H8": {"a":[["C",-1.15,0.22,0.0],["C",0.0,-0.58,0.0],["C",1.15,0.22,0.0],["H",-1.96,-0.36,0.0],["H",-1.15,0.8,-0.82],["H",-1.15,0.8,0.82],["H",0.0,-1.16,0.82],["H",0.0,-1.16,-0.82],["H",1.15,0.8,0.82],["H",1.96,-0.36,0.0],["H",1.15,0.8,-0.82]],"b":[[0,1,1],[1,2,1],[0,3,1],[0,4,1],[0,5,1],[1,6,1],[1,7,1],[2,8,1],[2,9,1],[2,10,1]]},
+  "C6H12": {"a":[["C",-0.7,-1.12,0.23],["C",0.63,-1.17,-0.23],["C",1.32,-0.04,0.23],["C",0.7,1.12,-0.23],["C",-0.63,1.17,0.23],["C",-1.32,0.04,-0.23],["H",-0.71,-1.14,1.23],["H",-1.19,-1.92,-0.12],["H",1.07,-1.99,0.12],["H",0.64,-1.18,-1.23],["H",1.34,-0.04,1.23],["H",2.26,-0.07,-0.12],["H",1.19,1.92,0.12],["H",0.71,1.14,-1.23],["H",-1.07,1.99,-0.12],["H",-0.64,1.18,1.23],["H",-2.26,0.07,0.12],["H",-1.34,0.04,-1.23]],"b":[[0,1,1],[1,2,1],[2,3,1],[3,4,1],[4,5,1],[5,0,1],[0,6,1],[0,7,1],[1,8,1],[1,9,1],[2,10,1],[2,11,1],[3,12,1],[3,13,1],[4,14,1],[4,15,1],[5,16,1],[5,17,1]]},
+  "C6H6": {"a":[["C",-0.35,1.25,0.0],["C",-1.26,0.32,0.0],["C",-0.91,-0.93,0.0],["C",0.35,-1.25,0.0],["C",1.26,-0.32,0.0],["C",0.91,0.93,0.0],["H",-0.62,2.21,0.0],["H",-2.23,0.57,0.0],["H",-1.61,-1.64,0.0],["H",0.62,-2.21,0.0],["H",2.23,-0.57,0.0],["H",1.61,1.64,0.0]],"b":[[0,1,2],[1,2,1],[2,3,2],[3,4,1],[4,5,2],[5,0,1],[0,6,1],[1,7,1],[2,8,1],[3,9,1],[4,10,1],[5,11,1]]},
+  "CH3COOC2H5": {"a":[["C",-2.27,-0.13,0.04],["C",-1.05,0.51,-0.2],["O",-0.92,1.78,0.03],["O",-0.01,-0.18,-0.85],["C",1.01,-0.65,-0.01],["C",2.05,0.29,0.03],["H",-2.23,-1.07,-0.31],["H",-3.0,0.37,-0.43],["H",-2.45,-0.15,1.02],["H",1.35,-1.52,-0.36],["H",0.64,-0.78,0.91],["H",1.92,0.9,0.81],["H",2.92,-0.19,0.13],["H",2.05,0.82,-0.82]],"b":[[0,1,1],[1,2,2],[1,3,1],[3,4,1],[4,5,1],[0,6,1],[0,7,1],[0,8,1],[4,9,1],[4,10,1],[5,11,1],[5,12,1],[5,13,1]]},
+  "CH3COOH": {"a":[["C",0.88,-0.17,-0.01],["C",-0.4,0.39,0.08],["O",-0.55,1.68,-0.04],["O",-1.49,-0.4,0.46],["H",0.94,-0.96,0.59],["H",1.56,0.51,0.26],["H",1.05,-0.45,-0.96],["H",-2.0,-0.61,-0.37]],"b":[[0,1,1],[1,2,2],[1,3,1],[0,4,1],[0,5,1],[0,6,1],[3,7,1]]},
+  "CH3OH": {"a":[["C",-0.39,0.0,0.0],["O",0.9,0.56,0.0],["H",-1.07,0.74,0.0],["H",-0.5,-0.56,0.82],["H",-0.5,-0.56,-0.82],["H",1.56,-0.18,0.0]],"b":[[0,1,1],[0,2,1],[0,3,1],[0,4,1],[1,5,1]]},
+  "CH4": {"a":[["C",0.0,0.0,0.0],["H",-0.17,-0.76,0.63],["H",-0.61,0.76,0.23],["H",-0.17,-0.3,-0.94],["H",0.95,0.3,0.08]],"b":[[0,1,1],[0,2,1],[0,3,1],[0,4,1]]},
+  "CO": {"a":[["C",-0.6,0.0,0.0],["O",0.6,0.0,0.0]],"b":[[0,1,3]]},
+  "CO2": {"a":[["C",0.0,0.0,0.0],["O",1.3,0.0,0.0],["O",-1.3,0.0,0.0]],"b":[[0,1,2],[0,2,2]]},
+  "Cl2": {"a":[["Cl",-0.77,0.0,0.0],["Cl",0.77,0.0,0.0]],"b":[[0,1,1]]},
+  "F2": {"a":[["F",-0.7,0.0,0.0],["F",0.7,0.0,0.0]],"b":[[0,1,1]]},
+  "H2": {"a":[["H",-0.5,0.0,0.0],["H",0.5,0.0,0.0]],"b":[[0,1,1]]},
+  "H2CO3": {"a":[["C",0.0,-0.34,0.0],["O",0.6,-1.49,0.0],["O",-1.4,-0.28,0.0],["O",0.75,0.84,0.0],["H",-1.67,0.69,0.0],["H",1.72,0.59,0.0]],"b":[[0,1,2],[0,2,1],[0,3,1],[2,4,1],[3,5,1]]},
+  "H2O": {"a":[["O",0.0,0.41,0.0],["H",-0.79,-0.2,0.0],["H",0.79,-0.2,0.0]],"b":[[0,1,1],[0,2,1]]},
+  "H2O2": {"a":[["O",-0.53,-0.45,0.0],["O",0.53,0.45,0.0],["H",-1.3,0.19,0.0],["H",1.3,-0.19,0.0]],"b":[[0,1,1],[0,2,1],[1,3,1]]},
+  "H2S": {"a":[["S",0.0,-0.53,0.0],["H",0.83,0.27,0.0],["H",-0.83,0.27,0.0]],"b":[[0,1,1],[0,2,1]]},
+  "H2SO4": {"a":[["S",0.0,-0.41,0.0],["O",-0.62,-1.25,1.01],["O",0.62,-1.25,-1.01],["O",1.08,0.48,0.67],["O",-1.08,0.48,-0.67],["H",1.57,0.97,-0.06],["H",-1.57,0.97,0.06]],"b":[[0,1,2],[0,2,2],[0,3,1],[0,4,1],[3,5,1],[4,6,1]]},
+  "HCHO": {"a":[["C",0.08,0.0,0.0],["O",-1.22,0.0,0.0],["H",0.57,0.87,0.0],["H",0.57,-0.87,0.0]],"b":[[0,1,2],[0,2,1],[0,3,1]]},
+  "HCOOH": {"a":[["C",0.45,-0.1,0.0],["O",0.69,1.18,0.0],["O",-0.87,-0.56,0.0],["H",1.21,-0.75,0.0],["H",-1.47,0.24,0.0]],"b":[[0,1,2],[0,2,1],[0,3,1],[2,4,1]]},
+  "HCl": {"a":[["H",-0.57,0.0,0.0],["Cl",0.57,0.0,0.0]],"b":[[0,1,1]]},
+  "HF": {"a":[["H",-0.5,0.0,0.0],["F",0.5,0.0,0.0]],"b":[[0,1,1]]},
+  "HNO3": {"a":[["N",-0.4,-0.03,0.0],["O",-1.49,-0.74,0.0],["O",-0.48,1.37,0.0],["O",0.85,-0.66,0.0],["H",1.53,0.07,0.0]],"b":[[0,1,2],[0,2,1],[0,3,1],[3,4,1]]},
+  "N2": {"a":[["N",-0.6,0.0,0.0],["N",0.6,0.0,0.0]],"b":[[0,1,3]]},
+  "N2O": {"a":[["N",-1.27,0.0,0.0],["N",-0.07,0.0,0.0],["O",1.33,0.0,0.0]],"b":[[0,1,3],[1,2,1]]},
+  "N2O4": {"a":[["N",-0.7,0.08,0.0],["N",0.7,-0.08,0.0],["O",-1.21,1.27,0.0],["O",-1.53,-1.05,0.0],["O",1.21,-1.27,0.0],["O",1.53,1.05,0.0]],"b":[[0,1,1],[0,2,2],[0,3,1],[1,4,2],[1,5,1]]},
+  "NH3": {"a":[["N",0.0,0.0,0.28],["H",0.49,0.79,-0.09],["H",0.43,-0.82,-0.09],["H",-0.93,0.03,-0.09]],"b":[[0,1,1],[0,2,1],[0,3,1]]},
+  "NH4Cl": {"a":[["N",-0.4,0.0,0.0],["H",0.26,0.2,-0.73],["H",-0.57,-0.99,0.04],["H",-0.03,0.31,0.88],["H",-1.26,0.48,-0.19],["Cl",2.0,0.0,0.0]],"b":[[0,1,1],[0,2,1],[0,3,1],[0,4,1]]},
+  "NO": {"a":[["N",-0.65,0.0,0.0],["O",0.65,0.0,0.0]],"b":[[0,1,2]]},
+  "NO2": {"a":[["N",0.04,-0.35,0.0],["O",1.22,0.18,0.0],["O",-1.26,0.17,0.0]],"b":[[0,1,2],[0,2,1]]},
+  "O2": {"a":[["O",-0.65,0.0,0.0],["O",0.65,0.0,0.0]],"b":[[0,1,2]]},
+  "O3": {"a":[["O",0.04,-0.47,0.0],["O",1.13,0.25,0.0],["O",-1.17,0.22,0.0]],"b":[[0,1,2],[0,2,1]]},
+  "S": {"a":[["S",0.0,0.0,0.0]],"b":[]},
+  "SO2": {"a":[["S",0.0,-0.49,0.0],["O",1.25,0.25,0.0],["O",-1.25,0.25,0.0]],"b":[[0,1,2],[0,2,2]]},
+  "SO3": {"a":[["S",0.0,0.0,0.0],["O",0.3,-1.42,0.0],["O",-1.38,0.45,0.0],["O",1.08,0.97,0.0]],"b":[[0,1,2],[0,2,2],[0,3,2]]},
 };
 
-var MENU_TEXT = '分子ラボ\n\n下の一覧から\n見たい分子を選んでね';
+// MOLECULES：一覧に出る順。6件で1ページ
+//   left / right は反応の左辺・右辺の [個数, SPECIES のキー]
+var MOLECULES = [
+  {"key":"H2","formula":"H₂","name":"水素","info":"直線形の分子\nいちばん軽い気体","left":[[2,"H2"],[1,"O2"]],"right":[[2,"H2O"]],"eq":"2H₂ + O₂ → 2H₂O","note":"水ができた！\n（大きな熱が出る）"},
+  {"key":"O2","formula":"O₂","name":"酸素","info":"二重結合の分子\n空気の約21%","left":[[3,"O2"]],"right":[[2,"O3"]],"eq":"3O₂ → 2O₃","note":"オゾンができた！\n（紫外線や放電で起こる）"},
+  {"key":"N2","formula":"N₂","name":"窒素","info":"三重結合の分子\n空気の約78%","left":[[1,"N2"],[1,"O2"]],"right":[[2,"NO"]],"eq":"N₂ + O₂ → 2NO","note":"一酸化窒素ができた！\n（高温で起こる）"},
+  {"key":"H2O","formula":"H₂O","name":"水","info":"折れ線形の分子\nH-O-H の角度：約104.5°","left":[[2,"H2O"]],"right":[[2,"H2"],[1,"O2"]],"eq":"2H₂O → 2H₂ + O₂","note":"水素と酸素に分かれた！\n（水の電気分解）"},
+  {"key":"CO2","formula":"CO₂","name":"二酸化炭素","info":"直線形の分子\n呼吸で出る気体","left":[[1,"CO2"],[1,"H2O"]],"right":[[1,"H2CO3"]],"eq":"CO₂ + H₂O → H₂CO₃","note":"炭酸ができた！\n（炭酸水。ごく一部が変化）"},
+  {"key":"CH4","formula":"CH₄","name":"メタン","info":"正四面体形の分子\n都市ガスの主成分","left":[[1,"CH4"],[2,"O2"]],"right":[[1,"CO2"],[2,"H2O"]],"eq":"CH₄ + 2O₂ → CO₂ + 2H₂O","note":"燃えて二酸化炭素と水に！\n（熱と光が出る）"},
+  {"key":"Cl2","formula":"Cl₂","name":"塩素","info":"黄緑色の気体\n消毒に使われる","left":[[1,"H2"],[1,"Cl2"]],"right":[[2,"HCl"]],"eq":"H₂ + Cl₂ → 2HCl","note":"塩化水素ができた！\n（光で激しく進む）"},
+  {"key":"HCl","formula":"HCl","name":"塩化水素","info":"水に溶けると塩酸\n刺激臭がある","left":[[1,"NH3"],[1,"HCl"]],"right":[[1,"NH4Cl"]],"eq":"NH₃ + HCl → NH₄Cl","note":"塩化アンモニウムに！\n（白い煙になる）"},
+  {"key":"HF","formula":"HF","name":"フッ化水素","info":"直線形の分子\n水溶液はガラスを溶かす","left":[[1,"H2"],[1,"F2"]],"right":[[2,"HF"]],"eq":"H₂ + F₂ → 2HF","note":"フッ化水素ができた！\n（暗い所でも激しく進む）"},
+  {"key":"NH3","formula":"NH₃","name":"アンモニア","info":"三角錐形の分子\n肥料の原料","left":[[1,"N2"],[3,"H2"]],"right":[[2,"NH3"]],"eq":"N₂ + 3H₂ → 2NH₃","note":"アンモニアができた！\n（ハーバー・ボッシュ法）"},
+  {"key":"O3","formula":"O₃","name":"オゾン","info":"折れ線形の分子\n紫外線を吸収する","left":[[2,"O3"]],"right":[[3,"O2"]],"eq":"2O₃ → 3O₂","note":"酸素にもどった！\n（熱が出る）"},
+  {"key":"H2S","formula":"H₂S","name":"硫化水素","info":"折れ線形の分子\n腐った卵のにおい","left":[[2,"H2S"],[1,"SO2"]],"right":[[3,"S"],[2,"H2O"]],"eq":"2H₂S + SO₂ → 3S + 2H₂O","note":"硫黄と水ができた！\n（火山で見られる）"},
+  {"key":"NO","formula":"NO","name":"一酸化窒素","info":"無色の気体\n空気中ですぐ酸化","left":[[2,"NO"],[1,"O2"]],"right":[[2,"NO2"]],"eq":"2NO + O₂ → 2NO₂","note":"二酸化窒素ができた！\n（赤褐色になる）"},
+  {"key":"NO2","formula":"NO₂","name":"二酸化窒素","info":"折れ線形の分子\n赤褐色の気体","left":[[2,"NO2"]],"right":[[1,"N2O4"]],"eq":"2NO₂ → N₂O₄","note":"四酸化二窒素に！\n（無色。冷やすと増える）"},
+  {"key":"N2O","formula":"N₂O","name":"一酸化二窒素","info":"直線形の分子\n笑気ガス（麻酔）","left":[[2,"N2O"]],"right":[[2,"N2"],[1,"O2"]],"eq":"2N₂O → 2N₂ + O₂","note":"窒素と酸素に分かれた！\n（高温で起こる）"},
+  {"key":"HNO3","formula":"HNO₃","name":"硝酸","info":"強い酸\n茶色いびんで保存","left":[[4,"HNO3"]],"right":[[4,"NO2"],[2,"H2O"],[1,"O2"]],"eq":"4HNO₃ → 4NO₂ + 2H₂O + O₂","note":"光で分解した！\n（だから遮光する）"},
+  {"key":"SO2","formula":"SO₂","name":"二酸化硫黄","info":"折れ線形の分子\n火山ガスに含まれる","left":[[2,"SO2"],[1,"O2"]],"right":[[2,"SO3"]],"eq":"2SO₂ + O₂ → 2SO₃","note":"三酸化硫黄ができた！\n（触媒を使う）"},
+  {"key":"SO3","formula":"SO₃","name":"三酸化硫黄","info":"平らな三角形の分子\n硫酸のもと","left":[[1,"SO3"],[1,"H2O"]],"right":[[1,"H2SO4"]],"eq":"SO₃ + H₂O → H₂SO₄","note":"硫酸ができた！\n（大きな熱が出る）"},
+  {"key":"CO","formula":"CO","name":"一酸化炭素","info":"三重結合の分子\n有毒で無色無臭","left":[[2,"CO"],[1,"O2"]],"right":[[2,"CO2"]],"eq":"2CO + O₂ → 2CO₂","note":"二酸化炭素ができた！\n（青い炎で燃える）"},
+  {"key":"C2H6","formula":"C₂H₆","name":"エタン","info":"単結合だけの分子\n天然ガスに含まれる","left":[[2,"C2H6"],[7,"O2"]],"right":[[4,"CO2"],[6,"H2O"]],"eq":"2C₂H₆ + 7O₂ → 4CO₂ + 6H₂O","note":"燃えて二酸化炭素と水に！\n（熱が出る）"},
+  {"key":"C3H8","formula":"C₃H₈","name":"プロパン","info":"炭素が3個の分子\nLPガスの主成分","left":[[1,"C3H8"],[5,"O2"]],"right":[[3,"CO2"],[4,"H2O"]],"eq":"C₃H₈ + 5O₂ → 3CO₂ + 4H₂O","note":"燃えて二酸化炭素と水に！\n（熱が出る）"},
+  {"key":"C2H4","formula":"C₂H₄","name":"エチレン","info":"二重結合の平らな分子\n果物を熟させる","left":[[1,"C2H4"],[1,"H2"]],"right":[[1,"C2H6"]],"eq":"C₂H₄ + H₂ → C₂H₆","note":"エタンができた！\n（付加反応・触媒を使う）"},
+  {"key":"C2H2","formula":"C₂H₂","name":"アセチレン","info":"三重結合の直線分子\n溶接の燃料","left":[[1,"C2H2"],[2,"H2"]],"right":[[1,"C2H6"]],"eq":"C₂H₂ + 2H₂ → C₂H₆","note":"エタンができた！\n（付加反応・触媒を使う）"},
+  {"key":"C6H6","formula":"C₆H₆","name":"ベンゼン","info":"平らな六角形の分子\n実際の結合は均等","left":[[1,"C6H6"],[3,"H2"]],"right":[[1,"C6H12"]],"eq":"C₆H₆ + 3H₂ → C₆H₁₂","note":"シクロヘキサンに！\n（高温と触媒が必要）"},
+  {"key":"CH3OH","formula":"CH₃OH","name":"メタノール","info":"いちばん簡単なアルコール\n有毒","left":[[2,"CH3OH"],[3,"O2"]],"right":[[2,"CO2"],[4,"H2O"]],"eq":"2CH₃OH + 3O₂ → 2CO₂ + 4H₂O","note":"燃えて二酸化炭素と水に！\n（青い炎）"},
+  {"key":"C2H5OH","formula":"C₂H₅OH","name":"エタノール","info":"お酒や消毒液の\nアルコール","left":[[1,"C2H5OH"],[3,"O2"]],"right":[[2,"CO2"],[3,"H2O"]],"eq":"C₂H₅OH + 3O₂ → 2CO₂ + 3H₂O","note":"燃えて二酸化炭素と水に！\n（熱が出る）"},
+  {"key":"HCHO","formula":"HCHO","name":"ホルムアルデヒド","info":"平らな分子\n水溶液はホルマリン","left":[[1,"HCHO"],[1,"H2"]],"right":[[1,"CH3OH"]],"eq":"HCHO + H₂ → CH₃OH","note":"メタノールができた！\n（還元・触媒を使う）"},
+  {"key":"HCOOH","formula":"HCOOH","name":"ギ酸","info":"アリがもつ酸\nいちばん簡単な有機酸","left":[[1,"HCOOH"]],"right":[[1,"CO"],[1,"H2O"]],"eq":"HCOOH → CO + H₂O","note":"一酸化炭素と水に！\n（濃硫酸と加熱）"},
+  {"key":"CH3COOH","formula":"CH₃COOH","name":"酢酸","info":"お酢の酸っぱい成分","left":[[1,"CH3COOH"],[1,"C2H5OH"]],"right":[[1,"CH3COOC2H5"],[1,"H2O"]],"eq":"CH₃COOH + C₂H₅OH → CH₃COOC₂H₅ + H₂O","note":"酢酸エチルと水に！\n（エステル化）"},
+  {"key":"H2O2","formula":"H₂O₂","name":"過酸化水素","info":"水溶液はオキシドール","left":[[2,"H2O2"]],"right":[[2,"H2O"],[1,"O2"]],"eq":"2H₂O₂ → 2H₂O + O₂","note":"水と酸素に分かれた！\n（触媒で速くなる）"},
+];
+var PAGE_TITLES = ["基本の分子","身近な気体","窒素と硫黄","炭素の化合物","アルコール・酸など"];
+// ===== 分子データここまで =====
 
 // 解説パネルを自作の PNG に差し替えるときは、ここにパスを書く
-// キー：menu / h2o / h2o-0〜h2o-3 / ch4 / ch4-0〜ch4-3（例 'h2o': 'assets/panel-h2o.png'）
+// キー：menu / 分子の式（例 'H2O'）/ 式-0〜式-3（例 'H2O': 'assets/panel-h2o.png'）
 var IMAGES = {};
 
 // 効果音。音声ファイルを用意したら 'assets/click.mp3' のようにパスを書く（空ならビープ音を生成）
@@ -245,50 +268,109 @@ function make(tag, attrs, parent) {
   return el;
 }
 
-function xyz(p) { return p[0] + ' ' + p[1] + ' ' + p[2]; }
+function text(parent, value, width, height, size, position) {
+  var el = make('a-entity', { 'jp-text': 'width: ' + width + '; height: ' + height + '; size: ' + size, position: position }, parent);
+  el.setAttribute('jp-text', 'value', value);
+  return el;
+}
 
-function makeAtom(parent, type, pos, scale) {
+function xyz(p) { return p[0].toFixed(3) + ' ' + p[1].toFixed(3) + ' ' + p[2].toFixed(3); }
+
+function makeAtom(parent, type, pos, unit) {
   return make('a-sphere', {
-    radius: ATOMS[type].r * scale, color: ATOMS[type].color, position: xyz(pos),
-    'segments-width': 24, 'segments-height': 16
+    radius: ATOMS[type].r * unit, color: ATOMS[type].color, position: xyz(pos),
+    'segments-width': 18, 'segments-height': 12
   }, parent);
 }
 
-// 結合棒。order が 2 なら二重結合
-function makeBond(parent, a, b, order) {
-  var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-  var offsets = order === 2 ? [-0.028, 0.028] : [0];
+// 結合棒。order が 2・3 なら二重・三重結合
+function makeBond(parent, a, b, order, unit) {
+  var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+  var nx = len > 0.001 ? -dy / len : 1, ny = len > 0.001 ? dx / len : 0;
+  var offsets = order === 3 ? [-0.22, 0, 0.22] : order === 2 ? [-0.15, 0.15] : [0];
   offsets.forEach(function (o) {
-    var ox = -dy / len * o, oy = dx / len * o;
+    var ox = nx * o * unit, oy = ny * o * unit;
     make('a-cylinder', {
-      radius: order === 2 ? 0.015 : 0.022, color: '#a0aec0', 'segments-radial': 12,
+      radius: (order === 1 ? 0.12 : 0.075) * unit, color: '#a0aec0', 'segments-radial': 8,
       bond: 'from: ' + xyz([a[0] + ox, a[1] + oy, a[2]]) + '; to: ' + xyz([b[0] + ox, b[1] + oy, b[2]])
     }, parent);
   });
 }
 
-// 分子模型（親 = 分子中心、子 = 原子と結合）
-function makeModel(parent, data) {
+// 分子模型（親 = 分子中心、子 = 原子と結合）。size は模型の半径の上限(m)
+function makeModel(parent, key, size) {
+  var data = SPECIES[key];
+  var reach = Math.max.apply(null, data.a.map(function (a) { return Math.hypot(a[1], a[2], a[3]) + ATOMS[a[0]].r; }));
+  var unit = Math.min(0.2, size / reach);
+  var points = data.a.map(function (a) { return [a[1] * unit, a[2] * unit, a[3] * unit]; });
   var model = make('a-entity', { spin: '' }, parent);
-  data.atoms.forEach(function (a) { makeAtom(model, a[0], a.slice(1), 1); });
-  data.bonds.forEach(function (b) { makeBond(model, data.atoms[b[0]].slice(1), data.atoms[b[1]].slice(1), 1); });
+  data.a.forEach(function (a, i) { makeAtom(model, a[0], points[i], unit); });
+  data.b.forEach(function (b) { makeBond(model, points[b[0]], points[b[1]], b[2], unit); });
   return model;
 }
 
-// 結合でつながった原子ごとの中心から外へ広げた位置（結合が切れた状態）
-function brokenPositions(stage) {
-  var group = stage.atoms.map(function (a, i) { return i; });
-  stage.before.forEach(function (b) {
-    var from = group[b[1]], to = group[b[0]];
-    group = group.map(function (g) { return g === from ? to : g; });
+// 反応の片側の分子を、幅 1.7m・高さ 0.7m の範囲に並べる
+function layout(side) {
+  var list = [];
+  side.forEach(function (s) { for (var i = 0; i < s[0]; i++) list.push(SPECIES[s[1]]); });
+  var boxes = list.map(function (sp) {
+    var lo = [99, 99], hi = [-99, -99];
+    sp.a.forEach(function (a) {
+      var r = ATOMS[a[0]].r;
+      for (var k = 0; k < 2; k++) { lo[k] = Math.min(lo[k], a[k + 1] - r); hi[k] = Math.max(hi[k], a[k + 1] + r); }
+    });
+    return { w: hi[0] - lo[0] + 0.7, h: hi[1] - lo[1] + 0.7, cx: (lo[0] + hi[0]) / 2, cy: (lo[1] + hi[1]) / 2 };
   });
-  return stage.atoms.map(function (atom, i) {
-    var members = stage.atoms.filter(function (a, j) { return group[j] === group[i]; });
-    return [0, 1, 2].map(function (k) {
-      var center = members.reduce(function (sum, a) { return sum + a[1][k]; }, 0) / members.length;
-      return center + (atom[1][k] - center) * 1.4;
+  var cw = Math.max.apply(null, boxes.map(function (b) { return b.w; }));
+  var ch = Math.max.apply(null, boxes.map(function (b) { return b.h; }));
+  var best = null;
+  for (var cols = 1; cols <= list.length; cols++) {
+    var rows = Math.ceil(list.length / cols);
+    var unit = Math.min(1.7 / (cols * cw), 0.7 / (rows * ch), 0.17);
+    if (!best || unit > best.unit) best = { unit: unit, cols: cols, rows: rows };
+  }
+  var atoms = [], bonds = [];
+  list.forEach(function (sp, i) {
+    var row = Math.floor(i / best.cols);
+    var inRow = Math.min(best.cols, list.length - row * best.cols);
+    var x = (i % best.cols - (inRow - 1) / 2) * cw * best.unit;
+    var y = ((best.rows - 1) / 2 - row) * ch * best.unit + 0.02;
+    var offset = atoms.length;
+    sp.a.forEach(function (a) {
+      atoms.push({
+        type: a[0], center: [x, y, 0],
+        pos: [x + (a[1] - boxes[i].cx) * best.unit, y + (a[2] - boxes[i].cy) * best.unit, a[3] * best.unit]
+      });
+    });
+    sp.b.forEach(function (b) { bonds.push([b[0] + offset, b[1] + offset, b[2]]); });
+  });
+  return { unit: best.unit, atoms: atoms, bonds: bonds };
+}
+
+// 反応前の原子と、反応後の位置を、元素ごとに近いものから順に対応させる
+function buildStage(parent, data) {
+  var left = layout(data.left), right = layout(data.right);
+  var unit = Math.min(left.unit, right.unit);
+  var root = make('a-entity', { position: '0 1.3 -2.6' }, parent);
+  var pairs = [];
+  left.atoms.forEach(function (a, i) {
+    right.atoms.forEach(function (b, j) {
+      if (a.type === b.type) pairs.push([Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1]), i, j]);
     });
   });
+  pairs.sort(function (p, q) { return p[0] - q[0]; });
+  var target = [], used = [];
+  pairs.forEach(function (p) {
+    if (target[p[1]] === undefined && !used[p[2]]) { target[p[1]] = p[2]; used[p[2]] = true; }
+  });
+  var atoms = left.atoms.map(function (a, i) {
+    var broken = [0, 1, 2].map(function (k) { return a.center[k] + (a.pos[k] - a.center[k]) * 1.3; });
+    return { el: makeAtom(root, a.type, a.pos, unit), reactant: a.pos, broken: broken, product: right.atoms[target[i]].pos };
+  });
+  var before = make('a-entity', {}, root), after = make('a-entity', { visible: false }, root);
+  left.bonds.forEach(function (b) { makeBond(before, left.atoms[b[0]].pos, left.atoms[b[1]].pos, b[2], unit); });
+  right.bonds.forEach(function (b) { makeBond(after, right.atoms[b[0]].pos, right.atoms[b[1]].pos, b[2], unit); });
+  return { root: root, atoms: atoms, before: before, after: after };
 }
 
 // 表示と非表示。隠した物はレーザーやクリックに当たらないように clickable も外す
@@ -299,150 +381,144 @@ function show(el, on) {
   targets.forEach(function (t) { t.classList.toggle('clickable', on); });
 }
 
-// 画面の流れ：一覧 → 分子の説明 → 反応ステップ 0〜3
+function removeChildren(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+// マウスやレーザーを当てたボタンの色を変える
+function hover(el, normal, over) {
+  el.addEventListener('mouseenter', function () { el.setAttribute('material', 'color', over); });
+  el.addEventListener('mouseleave', function () { el.setAttribute('material', 'color', normal); });
+}
+
+// 画面の流れ：一覧（6件ずつ） → 分子の説明 → 反応ステップ 0〜3
+// 表示する分子だけをその都度作るので、30種類あっても重くならない
 AFRAME.registerComponent('lab', {
   init: function () {
     var self = this;
+    this.page = 0;
     this.el.addEventListener('loaded', function () {
       Object.keys(SOUNDS).forEach(function (id) {
         var s = SOUNDS[id];
         document.getElementById(id).setAttribute('sound', 'src', s.file || beepUrl(s.freq, s.sec));
       });
-      self.build();
+      self.setup();
       // 作った要素の読み込みを待ってから一覧を出す
       setTimeout(function () { self.openMenu(); }, 0);
     });
   },
 
-  build: function () {
+  setup: function () {
     var self = this;
-    var keys = Object.keys(MOLECULES);
-    this.menu = document.getElementById('menu');
-    this.detail = document.getElementById('detail');
-    this.buttons = document.getElementById('buttons');
-    this.models = {};
-    this.stages = {};
-
-    keys.forEach(function (key, i) {
-      var data = MOLECULES[key];
-
-      // 一覧のカード
-      var card = make('a-entity', { position: ((i - (keys.length - 1) / 2) * 0.9) + ' 1.22 -2.4' }, self.menu);
-      make('a-plane', { width: 0.8, height: 0.84, color: '#90cdf4', position: '0 0 -0.01' }, card);
-      var face = make('a-plane', { width: 0.76, height: 0.8, color: '#243049', pressable: '', 'class': 'clickable' }, card);
-      var mini = make('a-entity', { position: '0 0.1 0.28' }, card);
-      makeModel(mini, data.model);
-      make('a-entity', { 'jp-text': 'width: 0.76; height: 0.1; size: 0.072', position: '0 -0.24 0.02' }, card)
-        .setAttribute('jp-text', 'value', data.label);
-      make('a-entity', { 'jp-text': 'width: 0.76; height: 0.09; size: 0.052', position: '0 -0.34 0.02' }, card)
-        .setAttribute('jp-text', 'value', data.sub);
-      face.addEventListener('mouseenter', function () { face.setAttribute('material', 'color', '#35508a'); });
-      face.addEventListener('mouseleave', function () { face.setAttribute('material', 'color', '#243049'); });
-      face.addEventListener('press', function () { playSound('snd-click'); self.open(key); });
-
-      // 説明用の大きな模型。クリックで回転を止める・再開する
-      var big = make('a-entity', { position: '0 1.3 -2.6', scale: '1.4 1.4 1.4' }, self.detail);
-      var model = makeModel(big, data.model);
-      var hit = make('a-sphere', {
-        pressable: '', radius: 0.3, material: 'color: #63b3ed; transparent: true; opacity: 0; depthWrite: false'
-      }, big);
-      hit.addEventListener('press', function () {
-        model.setAttribute('spin', 'on', !model.getAttribute('spin').on);
-        playSound('snd-click');
-      });
-      self.models[key] = big;
-
-      // 反応の原子と結合
-      var st = data.stage;
-      var root = make('a-entity', { position: '0 1.3 -2.6' }, document.getElementById('stages'));
-      var broken = brokenPositions(st);
-      var atoms = st.atoms.map(function (a, j) {
-        var el = makeAtom(root, a[0], a[1], st.scale);
-        return { el: el, reactant: a[1], broken: broken[j], product: a[2] };
-      });
-      var before = make('a-entity', {}, root), after = make('a-entity', {}, root);
-      st.before.forEach(function (b) { makeBond(before, st.atoms[b[0]][1], st.atoms[b[1]][1], b[2]); });
-      st.after.forEach(function (b) { makeBond(after, st.atoms[b[0]][2], st.atoms[b[1]][2], b[2]); });
-      self.stages[key] = { root: root, atoms: atoms, before: before, after: after };
-    });
-
-    this.buttons.querySelectorAll('[data-action]').forEach(function (btn) {
-      btn.addEventListener('mouseenter', function () { btn.setAttribute('material', 'color', '#4f8cff'); });
-      btn.addEventListener('mouseleave', function () { btn.setAttribute('material', 'color', '#2456b3'); });
+    ['menu', 'detail', 'stages', 'buttons', 'pager'].forEach(function (id) { self[id] = document.getElementById(id); });
+    this.el.querySelectorAll('[data-action]').forEach(function (btn) {
+      hover(btn, '#2456b3', '#4f8cff');
       btn.addEventListener('press', function () {
         btn.setAttribute('animation__push', { property: 'scale', from: '1 1 1', to: '0.9 0.9 0.9', dur: 100, dir: 'alternate', loop: 1 });
         var action = btn.getAttribute('data-action');
         if (action === 'next') { self.next(); return; }
         playSound('snd-click');
+        var pages = PAGE_TITLES.length;
+        if (action === 'prev-page') { self.page = (self.page + pages - 1) % pages; self.openMenu(); }
+        if (action === 'next-page') { self.page = (self.page + 1) % pages; self.openMenu(); }
         if (action === 'menu') self.openMenu();
-        if (action === 'restart') self.open(self.key);
+        if (action === 'restart') self.open(self.index);
       });
+    });
+  },
+
+  // 一覧の今のページを作る
+  buildMenu: function () {
+    var self = this;
+    removeChildren(this.menu);
+    MOLECULES.slice(this.page * 6, this.page * 6 + 6).forEach(function (data, i) {
+      var index = self.page * 6 + i;
+      var card = make('a-entity', { position: ((i % 3 - 1) * 0.56) + ' ' + (i < 3 ? 1.45 : 1.01) + ' -2.4' }, self.menu);
+      make('a-plane', { width: 0.53, height: 0.42, color: '#90cdf4', position: '0 0 -0.01' }, card);
+      var face = make('a-plane', { width: 0.5, height: 0.39, color: '#243049', pressable: '', 'class': 'clickable' }, card);
+      makeModel(make('a-entity', { position: '0 0.075 0.14' }, card), data.key, 0.11);
+      text(card, data.name, 0.5, 0.07, data.name.length > 7 ? 0.04 : 0.05, '0 -0.105 0.02');
+      text(card, data.formula, 0.5, 0.06, 0.042, '0 -0.163 0.02');
+      hover(face, '#243049', '#35508a');
+      face.addEventListener('press', function () { playSound('snd-click'); self.open(index); });
     });
   },
 
   // 表示するものを切り替える（'menu' / 'model' / 'stage'）
   view: function (name) {
-    var self = this;
     clearTimeout(this.timer);
     this.busy = false;
     show(this.menu, name === 'menu');
+    show(this.pager, name === 'menu');
     show(this.buttons, name !== 'menu');
-    Object.keys(MOLECULES).forEach(function (key) {
-      show(self.models[key], name === 'model' && key === self.key);
-      show(self.stages[key].root, name === 'stage' && key === self.key);
-    });
+    removeChildren(this.detail);
+    removeChildren(this.stages);
+    if (name !== 'menu') removeChildren(this.menu);
   },
 
-  nextLabel: function (text) {
-    document.getElementById('next-label').setAttribute('jp-text', 'value', text);
+  nextLabel: function (value) {
+    document.getElementById('next-label').setAttribute('jp-text', 'value', value);
   },
 
   openMenu: function () {
-    this.key = null;
     this.view('menu');
-    showPanel('menu', MENU_TEXT);
+    this.buildMenu();
+    var page = (this.page + 1) + ' / ' + PAGE_TITLES.length;
+    document.getElementById('page-label').setAttribute('jp-text', 'value', page);
+    showPanel('menu', '分子ラボ（全' + MOLECULES.length + '種類）\n\n' + PAGE_TITLES[this.page] + '\n見たい分子を選んでね');
   },
 
-  // 選んだ分子の説明
-  open: function (key) {
-    this.key = key;
+  // 選んだ分子の説明。模型をクリックすると回転を止める・再開する
+  open: function (index) {
+    var data = MOLECULES[index];
+    this.index = index;
     this.step = -1;
     this.view('model');
+    var big = make('a-entity', { position: '0 1.3 -2.6' }, this.detail);
+    var model = makeModel(big, data.key, 0.38);
+    var hit = make('a-sphere', {
+      pressable: '', 'class': 'clickable', radius: 0.4,
+      material: 'color: #63b3ed; transparent: true; opacity: 0; depthWrite: false'
+    }, big);
+    hit.addEventListener('press', function () {
+      model.setAttribute('spin', 'on', !model.getAttribute('spin').on);
+      playSound('snd-click');
+    });
     this.nextLabel('反応を見る');
-    showPanel(key, MOLECULES[key].info);
+    showPanel(data.key, data.name + '　' + data.formula + '\n\n' + data.info);
   },
 
   next: function () {
-    var self = this, key = this.key, stage = this.stages[key];
+    var self = this, data = MOLECULES[this.index];
     if (this.busy) return;
     this.step = this.step === 3 ? 0 : this.step + 1;
     var step = this.step;
     playSound(step === 3 ? 'snd-react' : 'snd-click');
-    showPanel(key + '-' + step, MOLECULES[key].texts[step]);
+    showPanel(data.key + '-' + step, [
+      '反応　ステップ 0 / 3\n\n反応する前\n' + data.eq,
+      'ステップ 1 / 3\n\n結合が切れる\n（模式的な表し方）',
+      'ステップ 2 / 3\n\n原子が組み替わる\n' + data.eq,
+      'ステップ 3 / 3\n\n' + data.note
+    ][step]);
     this.nextLabel(step === 3 ? 'もう一度' : '次へ');
 
     if (step === 0) {
       this.view('stage');
-      stage.atoms.forEach(function (a) {
-        a.el.removeAttribute('animation__move');
-        a.el.setAttribute('position', xyz(a.reactant));
-      });
-      show(stage.before, true);
-      show(stage.after, false);
+      this.stage = buildStage(this.stages, data);
+      return;
     }
-    if (step === 1 || step === 2) {
-      show(stage.before, false);
-      stage.atoms.forEach(function (a) {
-        var p = a.el.object3D.position;
-        a.el.setAttribute('animation__move', {
-          property: 'position', from: p.x + ' ' + p.y + ' ' + p.z,
-          to: xyz(step === 1 ? a.broken : a.product), dur: 1200, easing: 'easeInOutQuad'
-        });
+    var stage = this.stage;
+    if (step === 3) { show(stage.after, true); return; }
+    show(stage.before, false);
+    stage.atoms.forEach(function (a) {
+      var p = a.el.object3D.position;
+      a.el.setAttribute('animation__move', {
+        property: 'position', from: p.x + ' ' + p.y + ' ' + p.z,
+        to: xyz(step === 1 ? a.broken : a.product), dur: 1200, easing: 'easeInOutQuad'
       });
-      this.busy = true;
-      this.timer = setTimeout(function () { self.busy = false; }, 1250);
-    }
-    if (step === 3) show(stage.after, true);
+    });
+    this.busy = true;
+    this.timer = setTimeout(function () { self.busy = false; }, 1250);
   }
 });
 </script>
@@ -500,6 +576,17 @@ AFRAME.registerComponent('lab', {
   <a-entity id="detail"></a-entity>  <!-- 選んだ分子の模型 -->
   <a-entity id="stages"></a-entity>  <!-- 反応の原子と結合 -->
 
+  <!-- ===== 一覧のページ送り ===== -->
+  <a-entity id="pager" position="0 0.66 -2" rotation="-25 0 0">
+    <a-box pressable class="clickable" data-action="prev-page" position="-0.46 0 0" width="0.34" height="0.14" depth="0.05" material="color: #2456b3">
+      <a-entity jp-text="value: ◀ 前へ; width: 0.34; height: 0.14; size: 0.052" position="0 0 0.03"></a-entity>
+    </a-box>
+    <a-entity id="page-label" jp-text="value: 1 / 5; width: 0.4; height: 0.14; size: 0.06"></a-entity>
+    <a-box pressable class="clickable" data-action="next-page" position="0.46 0 0" width="0.34" height="0.14" depth="0.05" material="color: #2456b3">
+      <a-entity jp-text="value: 次へ ▶; width: 0.34; height: 0.14; size: 0.052" position="0 0 0.03"></a-entity>
+    </a-box>
+  </a-entity>
+
   <!-- ===== 操作ボタン（分子を選んだあとに出る） ===== -->
   <a-entity id="buttons" position="0 0.9 -2.05" rotation="-25 0 0" visible="false">
     <a-box pressable data-action="menu" position="-0.5 0 0" width="0.42" height="0.15" depth="0.05" material="color: #2456b3">
@@ -518,7 +605,7 @@ AFRAME.registerComponent('lab', {
     <a-plane width="1.68" height="0.88" color="#90cdf4" position="0 0 -0.01"></a-plane>   <!-- 枠 -->
     <a-plane width="1.6" height="0.8" color="#1a202c"></a-plane>
     <a-image id="panel-image" width="1.6" height="0.8" position="0 0 0.01" visible="false"></a-image>
-    <a-entity id="panel-text" position="0 0 0.02" jp-text="width: 1.6; height: 0.8; size: 0.09"></a-entity>
+    <a-entity id="panel-text" position="0 0 0.02" jp-text="width: 1.6; height: 0.8; size: 0.078"></a-entity>
   </a-entity>
 
   <!-- ===== 効果音（src は起動時に SOUNDS の設定から入れる） ===== -->
