@@ -260,6 +260,142 @@ AFRAME.registerComponent('spin', {
   }
 });
 
+/* ============ エフェクト ============ */
+
+// 反応が終わったときの演出。ここにない分子は紙吹雪（confetti）
+var FINISH_EFFECTS = {
+  CH4: 'fire', C2H6: 'fire', C3H8: 'fire', CH3OH: 'fire', C2H5OH: 'fire', CO: 'fire', H2: 'fire',
+  H2O: 'bubbles', H2O2: 'bubbles', CO2: 'bubbles',
+  HCl: 'smoke',
+  Cl2: 'flash', HF: 'flash', HNO3: 'flash', O2: 'flash'
+};
+
+// 粒の動き方。speed: 飛び散る速さ / up: 上向きの速さ / gravity: 重力（正なら上へ加速）
+var PARTICLES = {
+  spark:    { colors: ['#fff7ae', '#ffd34d', '#ffffff'], count: 12, size: 0.04, life: 800, speed: 0.45, up: 0, gravity: -0.3 },
+  swirl:    { colors: ['#63e6ff', '#b794f4', '#ffffff'], count: 90, size: 0.035, life: 1200 },
+  fire:     { colors: ['#ff3b1f', '#ff8a1f', '#ffd21f'], count: 45, size: 0.09, life: 1600, speed: 0.12, up: 0.2, gravity: 0.15 },
+  smoke:    { colors: ['#ffffff', '#cbd5e0'], count: 30, size: 0.13, life: 2400, speed: 0.1, up: 0.1, gravity: 0.02, soft: true },
+  bubbles:  { colors: ['#4fc3f7', '#81d4fa', '#e1f5fe'], count: 30, size: 0.055, life: 1800, speed: 0.15, up: 0.15, gravity: 0.1 },
+  flash:    { colors: ['#ffffff', '#fff59d', '#ffe082'], count: 40, size: 0.06, life: 900, speed: 0.8, up: 0, gravity: 0 },
+  confetti: { colors: ['#f56565', '#48bb78', '#4299e1', '#ecc94b', '#ed64a6'], count: 35, size: 0.045, life: 1600, speed: 0.4, up: 0.35, gravity: -0.8 }
+};
+
+// 丸くぼけた粒の画像（全部の粒で共有する）
+var dotTexture = null;
+function getDotTexture() {
+  if (dotTexture) return dotTexture;
+  var canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  var g = canvas.getContext('2d');
+  var grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.85)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  dotTexture = new AFRAME.THREE.CanvasTexture(canvas);
+  return dotTexture;
+}
+
+// 粒をまとめて飛ばし、時間がたったら自分で消える。el.origins に出発点の一覧を入れて使う
+AFRAME.registerComponent('burst', {
+  schema: { type: { default: 'spark' } },
+  init: function () {
+    var THREE = AFRAME.THREE;
+    var type = this.data.type, cfg = PARTICLES[type];
+    var origins = this.el.origins || [[0, 0, 0]];
+    // count は出発点ひとつあたりではなく全体の目安（spark だけは結合ごと）
+    var n = Math.min(220, type === 'spark' ? cfg.count * origins.length : cfg.count * Math.min(origins.length, 4));
+    this.cfg = cfg;
+    this.age = 0;
+    this.seeds = [];
+    var positions = new Float32Array(n * 3), colors = new Float32Array(n * 3), color = new THREE.Color();
+    for (var i = 0; i < n; i++) {
+      var o = origins[i % origins.length];
+      var angle = Math.random() * Math.PI * 2, z = Math.random() * 2 - 1, r = Math.sqrt(1 - z * z);
+      var speed = (cfg.speed || 0) * (0.4 + Math.random() * 0.6);
+      this.seeds.push({
+        o: o, angle: angle, radius: 0.35 + Math.random() * 0.35,
+        v: [Math.cos(angle) * r * speed, Math.sin(angle) * r * speed + (cfg.up || 0) * (0.5 + Math.random()), z * speed]
+      });
+      color.set(cfg.colors[i % cfg.colors.length]);
+      color.toArray(colors, i * 3);
+    }
+    var geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.points = new THREE.Points(geometry, new THREE.PointsMaterial({
+      size: cfg.size, map: getDotTexture(), vertexColors: true, transparent: true, depthWrite: false,
+      blending: cfg.soft ? THREE.NormalBlending : THREE.AdditiveBlending
+    }));
+    this.points.frustumCulled = false;
+    this.el.setObject3D('burst', this.points);
+    this.scale = new THREE.Vector3();
+    this.place(0);
+  },
+  // 始まりから t 秒後の位置
+  place: function (t) {
+    var cfg = this.cfg, attr = this.points.geometry.attributes.position;
+    var p = Math.min(1, t * 1000 / cfg.life);
+    for (var i = 0; i < this.seeds.length; i++) {
+      var s = this.seeds[i];
+      if (this.data.type === 'swirl') {  // 外側から渦を巻いて集まる
+        var radius = s.radius * (1 - p), angle = s.angle + p * 5;
+        attr.setXYZ(i, s.o[0] + Math.cos(angle) * radius, s.o[1] + Math.sin(angle) * radius * 0.6, s.o[2] + Math.sin(angle * 2) * radius * 0.3);
+      } else {
+        attr.setXYZ(i, s.o[0] + s.v[0] * t, s.o[1] + s.v[1] * t + 0.5 * cfg.gravity * t * t, s.o[2] + s.v[2] * t);
+      }
+    }
+    attr.needsUpdate = true;
+    this.points.material.opacity = (cfg.soft ? 0.55 : 1) * (1 - p * p);
+    // AR で展示を縮めたときは、粒も同じ割合で小さくする
+    this.el.object3D.getWorldScale(this.scale);
+    this.points.material.size = cfg.size * this.scale.x;
+  },
+  tick: function (time, delta) {
+    if (this.done) return;
+    this.age += delta;
+    this.place(this.age / 1000);
+    if (this.age >= this.cfg.life) {
+      this.done = true;
+      var el = this.el;
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 0);
+    }
+  },
+  remove: function () {
+    this.points.geometry.dispose();
+    this.points.material.dispose();
+  }
+});
+
+function burst(parent, type, origins) {
+  var el = document.createElement('a-entity');
+  el.origins = origins;
+  el.setAttribute('burst', 'type', type);
+  parent.appendChild(el);
+}
+
+// 広がって消える光の輪
+function shockwave(parent, position, color) {
+  var ring = make('a-ring', {
+    position: position, 'radius-inner': 0.17, 'radius-outer': 0.2,
+    material: 'shader: flat; side: double; transparent: true; depthWrite: false; opacity: 0.8; color: ' + color,
+    animation__grow: { property: 'scale', from: '0.2 0.2 0.2', to: '3 3 3', dur: 800, easing: 'easeOutQuad' },
+    animation__fade: { property: 'material.opacity', from: 0.8, to: 0, dur: 800, easing: 'easeInQuad' }
+  }, parent);
+  setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 900);
+}
+
+// ぽんっと弾むように現れる
+function popIn(el, size, delay) {
+  el.setAttribute('scale', '0.01 0.01 0.01');
+  el.setAttribute('animation__appear', {
+    property: 'scale', from: '0.01 0.01 0.01', to: size + ' ' + size + ' ' + size,
+    dur: 500, delay: delay || 0, easing: 'easeOutBack'
+  });
+}
+
 // 要素を作って親に追加する
 function make(tag, attrs, parent) {
   var el = document.createElement(tag);
@@ -370,7 +506,15 @@ function buildStage(parent, data) {
   var before = make('a-entity', {}, root), after = make('a-entity', { visible: false }, root);
   left.bonds.forEach(function (b) { makeBond(before, left.atoms[b[0]].pos, left.atoms[b[1]].pos, b[2], unit); });
   right.bonds.forEach(function (b) { makeBond(after, right.atoms[b[0]].pos, right.atoms[b[1]].pos, b[2], unit); });
-  return { root: root, atoms: atoms, before: before, after: after };
+  var bondPoints = left.bonds.map(function (b) {
+    var p = left.atoms[b[0]].pos, q = left.atoms[b[1]].pos;
+    return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+  });
+  var centers = [];
+  right.atoms.forEach(function (a) {
+    if (!centers.some(function (c) { return c[0] === a.center[0] && c[1] === a.center[1]; })) centers.push(a.center);
+  });
+  return { root: root, atoms: atoms, before: before, after: after, bondPoints: bondPoints, centers: centers };
 }
 
 // 表示と非表示。隠した物はレーザーやクリックに当たらないように clickable も外す
@@ -436,6 +580,7 @@ AFRAME.registerComponent('lab', {
       var card = make('a-entity', { position: ((i % 3 - 1) * 0.56) + ' ' + (i < 3 ? 1.45 : 1.01) + ' -2.4' }, self.menu);
       make('a-plane', { width: 0.53, height: 0.42, color: '#90cdf4', position: '0 0 -0.01' }, card);
       var face = make('a-plane', { width: 0.5, height: 0.39, color: '#243049', pressable: '', 'class': 'clickable' }, card);
+      popIn(card, 1, i * 70);
       makeModel(make('a-entity', { position: '0 0.075 0.14' }, card), data.key, 0.11);
       text(card, data.name, 0.5, 0.07, data.name.length > 7 ? 0.04 : 0.05, '0 -0.105 0.02');
       text(card, data.formula, 0.5, 0.06, 0.042, '0 -0.163 0.02');
@@ -484,6 +629,9 @@ AFRAME.registerComponent('lab', {
       model.setAttribute('spin', 'on', !model.getAttribute('spin').on);
       playSound('snd-click');
     });
+    popIn(big, 1);
+    shockwave(this.detail, '0 1.3 -2.65', '#63e6ff');
+    burst(this.detail, 'flash', [[0, 1.3, -2.6]]);
     this.nextLabel('反応を見る');
     showPanel(data.key, data.name + '　' + data.formula + '\n\n' + data.info);
   },
@@ -505,11 +653,20 @@ AFRAME.registerComponent('lab', {
     if (step === 0) {
       this.view('stage');
       this.stage = buildStage(this.stages, data);
+      popIn(this.stage.root, 1);
       return;
     }
     var stage = this.stage;
-    if (step === 3) { show(stage.after, true); return; }
+    if (step === 3) {
+      show(stage.after, true);
+      var effect = FINISH_EFFECTS[data.key] || 'confetti';
+      burst(stage.root, effect, stage.centers);
+      shockwave(stage.root, '0 0 -0.05', effect === 'fire' ? '#ff8a1f' : '#ffffff');
+      return;
+    }
     show(stage.before, false);
+    if (step === 1) burst(stage.root, 'spark', stage.bondPoints);
+    if (step === 2) burst(stage.root, 'swirl', [[0, 0, 0]]);
     stage.atoms.forEach(function (a) {
       var p = a.el.object3D.position;
       a.el.setAttribute('animation__move', {
@@ -570,6 +727,12 @@ AFRAME.registerComponent('lab', {
 
   <!-- ===== 展示台（AR でも残す） ===== -->
   <a-cylinder position="0 0.765 -2.6" radius="0.45" height="0.03" color="#f6e05e"></a-cylinder>
+  <a-entity position="0 0.79 -2.6" spin="speed: 25">
+    <a-sphere position="0.55 0 0"  radius="0.025" material="shader: flat; color: #63e6ff"></a-sphere>
+    <a-sphere position="-0.55 0 0" radius="0.025" material="shader: flat; color: #63e6ff"></a-sphere>
+    <a-sphere position="0 0 0.55"  radius="0.025" material="shader: flat; color: #b794f4"></a-sphere>
+    <a-sphere position="0 0 -0.55" radius="0.025" material="shader: flat; color: #b794f4"></a-sphere>
+  </a-entity>
 
   <!-- ===== 中身は lab コンポーネントが MOLECULES から作る ===== -->
   <a-entity id="menu"></a-entity>    <!-- 分子の一覧 -->
